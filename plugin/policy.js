@@ -1,4 +1,5 @@
-import { paceText } from "./pace.js";
+import { paceText, holdPass } from "./pace.js";
+import { isAckPost, postTarget, mergePostsConfig } from "./posts.js";
 import { enforces, ruleOn } from "./safety.js";
 import fs from "node:fs";
 import os from "node:os";
@@ -46,6 +47,8 @@ const DEFAULT_POLICY = {
       "~/openclaw-token-guard/**",
     ],
   },
+  // The orchestrator's message-tool posts (posts.js): no acknowledgements, at most perHour in a rolling hour.
+  posts: { perHour: 6, noAcks: true },
   backChannels: {
     enabled: true,
     blockedTools: ["SendMessage", "TeamCreate", "TeamDelete", "conversations_send", "conversations_turn", "cron", "gateway"],
@@ -61,6 +64,7 @@ const DEFAULT_POLICY = {
   graphs: { enabled: false, root: "~/graphs", bin: "~/.openclaw/bin/graphify", budget: 1500, projects: [], agents: [] }, // agents = those with a shell (empty = all)
   spawn: {
     enabled: true,
+    maxRunning: 0, // tasks at once for the whole team (0 = no cap); OpenClaw's maxConcurrent counts per spawning session only
     cleanup: "delete",
     minRunTimeoutSeconds: 1800,
     defaultRunTimeoutSeconds: 3600,
@@ -276,6 +280,19 @@ function writesProtected(policy, rawCommand, agentId, workdir) {
   }
   return false;
 }
+
+// openclaw-team's own tool: apply, the daily budget guard (pace), reset, deploy, push, drift, notify.
+// (A project's own bin/deploy or bin/push under ~/projects is the project's, not this.)
+const TEAM_TOOL = /(?:openclaw-team\/bin\/(?:team|deploy|push)(?![\w-])|(?:^|[\s;&|(`'"])(?:\.\/)?bin\/team\s+(?:apply|pace|reset|drift|notify|heal|gc|disk|graphs)\b)/;
+
+// The guard's state and the daily budget guard (owner 2026-11-28: over 14% a day only with his permission): an agent
+// may read them, never change, delete or run them, by any program (perl, find -delete, rm -rf of the folder, python).
+const GUARD_STATE = /token-guard-state|budget-(?:stop|hold)|pace[_-]guard|openclaw-team\/lib\b/;
+const READ_ONLY_SEG = /^\s*(?:cat|ls|stat|head|tail|grep|egrep|jq|wc|less|file|du|cut)\b[^;&`<>$()]*$/;
+// A read: no chaining, redirects or substitutions, and every piped part is a read-only program.
+const readOnlyCommand = (cmd) => !/[;&`<>$()]|\|\|/.test(cmd) && String(cmd).split("|").every((seg) => READ_ONLY_SEG.test(seg));
+// Starting, stopping or disabling the team's own units (the gateway, the budget guard's timer, the team's timers).
+const UNIT_CONTROL = /\bsystemctl\b[^;&|\n]*\b(?:start|restart|stop|kill|disable|enable|mask|unmask|edit|revert|set-property|reload|try-restart|reload-or-restart|reset-failed)\b[^;&|\n]*(?:openclaw-gateway|openclaw-team-|\boc-gateway-)/;
 
 const MUTATING_OPENCLAW = new RegExp(
   "\\bopenclaw\\s+(?:" + [
@@ -825,6 +842,11 @@ function policyDecide(event, ctx, pstate, rawConfig, log, now = Date.now()) {
         }
       }
       if (MUTATING_OPENCLAW.test(command)) return block("protectedConfig", `token-guard: changing OpenClaw config, plugins, crons, secrets, agents or models is not allowed for agents. ${RULES_MESSAGE}`);
+      // The team tool is the owner's: an agent must not apply config, lift the daily budget stop or deploy (owner 2026-11-28:
+      // over 14% of the weekly limit in a day only with his permission).
+      if (TEAM_TOOL.test(command)) return block("protectedConfig", `token-guard: the team tool (openclaw-team bin/team, bin/deploy, bin/push) and the daily budget stop are the owner's. ${RULES_MESSAGE}`);
+      if (GUARD_STATE.test(command) && !readOnlyCommand(command)) return block("protectedFile", `token-guard: the guard's state and the daily budget guard are the owner's: read them, never change, delete or run them. ${RULES_MESSAGE}`);
+      if (UNIT_CONTROL.test(command)) return block("protectedConfig", `token-guard: starting, stopping or disabling the team's own services (the gateway, the budget guard, the team's timers) is the owner's. For a gateway restart use ~/.openclaw/bin/oc-gateway-restart. ${RULES_MESSAGE}`);
       if (/(?:^|[\s;&|])chattr\s/.test(command)) return block("protectedFile", `token-guard: chattr is not allowed. ${RULES_MESSAGE}`);
       if (writesProtected(policy, command, agentId, params.workdir || params.cwd)) return block("protectedFile", `token-guard: this command would change a protected file. ${RULES_MESSAGE}${secretHint(command)}`);
     }
@@ -986,6 +1008,27 @@ function policyDecide(event, ctx, pstate, rawConfig, log, now = Date.now()) {
   }
 
   if (boardProject) return { params: Object.assign({}, params, { project: boardProject }) }; // stored by its canonical name
+
+  // 5c. The orchestrator's own posts (owner 2026-11-28: "too many spam messages in the team topic"; 160 posts in
+  // 12 h, most of them "thanks, accepted" to a worker's bot). Enforced in every mode. A post to the owner's private
+  // chat is never refused; answers to the owner's own messages are turn replies, not this tool.
+  if (orchestrator && !subagent && tool === "message" && String(params.action || "send").toLowerCase() === "send") {
+    const pc = mergePostsConfig(policy.posts);
+    const where = postTarget({ target: params.target || params.to || params.chatId, sessionKey, ownerId: rawConfig && rawConfig.ownerId, teamChat: policy.topics.chatId });
+    if (where === "team") {
+      const text = String(params.message || params.content || params.text || "");
+      if (pc.noAcks && isAckPost(text)) {
+        return block("ackPost", "token-guard: no acknowledgement or thank-you posts (owner: no spam in the team topics). The board update is the record and the worker's bot does not read it. " +
+          "Post only a result the owner needs (an item Done with its link), a blocker that needs the owner, or an answer he asked for.");
+      }
+      const window = pstate && typeof pstate.recentPosts === "function" ? pstate.recentPosts(now) : null;
+      if (window && pc.perHour > 0 && window.count >= pc.perHour) {
+        const free = new Date(window.nextFreeAt || now).toISOString().slice(11, 16);
+        return block("postLimit", `token-guard: ${window.count} posts in the last hour, the limit is ${pc.perHour} (owner: no spam in the team topics). ` +
+          `Do not post now: put what matters into one post after ${free} UTC, or leave it on the board. The owner's own questions are answered as turn replies, which are not limited.`);
+      }
+    }
+  }
 
   // 6. Topics: a group post goes to the topic of the project it is about (or the team topic), never General.
   if (on("topicMove") && policy.topics.enabled && tool === "message" && policy.topics.chatId) {
@@ -1163,6 +1206,16 @@ function policyDecide(event, ctx, pstate, rawConfig, log, now = Date.now()) {
         return block("maintenance", "token-guard: the gateway is being restarted for maintenance, so a task started now would be cut off. Do not dispatch now and leave the items as they are: the job tracker wakes you again once the gateway is back.");
       }
     }
+    // The owner's limit on tasks at once for the whole team (2026-11-28: 3). OpenClaw's own maxConcurrent counts per
+    // spawning session ("independent sessions have independent budgets"), so tasks started from topics add up.
+    const maxRunning = Number(policy.spawn.maxRunning) || 0;
+    if (maxRunning > 0 && pstate && typeof pstate.runningTotal === "function") {
+      const n = pstate.runningTotal();
+      if (n >= maxRunning) {
+        return block("maxRunning", `token-guard: ${n} tasks are running, the owner's limit is ${maxRunning} at once. Do not dispatch now and leave the items in To do: ` +
+          "the next one can start when a task ends (its result wakes you). Do not post about it.");
+      }
+    }
     // The gateway's event loop was blocked a moment ago: a task started now gets no exec (MCP CONNECT_TIMEOUT).
     if (on("gatewayBusy") && tool === "sessions_spawn" && pstate && typeof pstate.loopHold === "function") {
       let busy = null;
@@ -1171,7 +1224,17 @@ function policyDecide(event, ctx, pstate, rawConfig, log, now = Date.now()) {
     }
     // Ahead of the weekly pace: the week's allowance would run out days before the reset.
     const pace = pstate && pstate.paceHold;
-    if (pace && pace.until > now) return block("weeklyPace", paceText(pace, now));
+    if (pace && pace.until > now) {
+      // The day budget hold lets two kinds of task through (owner 2026-12-01): one the owner asked for minutes ago, an emergency.
+      let hp = { pass: null };
+      if (pace.reason === "dayBudget" && tool === "sessions_spawn") {
+        const ownerAt = typeof pstate.ownerWroteAt === "function" ? pstate.ownerWroteAt() : 0;
+        const urgent = typeof pstate.urgentTasks === "function" ? pstate.urgentTasks(now - 24 * 3600000) : null;
+        hp = holdPass(params.task, now, ownerAt, urgent);
+      }
+      if (!hp.pass) return block("weeklyPace", paceText(pace, now) + (hp.why ? ` Not this one: ${hp.why}.` : ""));
+      if (typeof pstate.noteHoldPass === "function") pstate.noteHoldPass(hp, String(params.label || params.agentId || ""));
+    }
     const claudeUntil = (pstate && pstate.claudeLimitedUntil) || 0;
     const codexUntil = (pstate && pstate.codexLimitedUntil) || 0;
     // The date too when it is not today: "until 02:00 UTC" read as already past when the limit ran two days.

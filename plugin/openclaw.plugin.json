@@ -162,6 +162,11 @@
         "type": "object",
         "additionalProperties": true
       },
+      "posts": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "The orchestrator's message-tool posts: perHour (rolling hour cap, 0 = off), noAcks (refuse acknowledgement/thank-you posts)"
+      },
       "backChannels": {
         "type": "object",
         "additionalProperties": true

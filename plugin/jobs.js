@@ -480,6 +480,8 @@ function scanJobs(data, rawCfg, now, env) {
     if ((data.claudeLimitedUntil || 0) > now && (!env.codexEnabled || (data.codexLimitedUntil || 0) > now)) return false;
     // Ahead of the weekly pace: the guard's own wakes wait too (each costs a full orchestrator turn).
     if (data.paceHold && data.paceHold.until > now) return false;
+    // The day's budget is held (pace guard, owner 2026-11-28): no orchestrator turn now; the result is delivered when it lifts.
+    if (env.dayHeld) return false;
     const delivery = DELIVERY_WAKES.has(reason);
     if (!delivery && !canWake(data, cfg, now)) {
       const day = dayKey(now);

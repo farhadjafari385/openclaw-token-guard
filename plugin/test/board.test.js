@@ -49,11 +49,10 @@ test("board view and overview", () => {
   const text = renderBoard("demo", items, Date.UTC(2026, 10, 4, 12, 0));
   assert.match(text, /📋 demo board · updated 12:00 UTC/);
   assert.match(text, /🔄 In progress \(1\)\n  • Fix CI — devops · a1b2c3d4/);
-  assert.match(text, /✅ Done, awaiting approval \(1\)\n  • Banner — writer · e5f6a7b8 \(orchestrator ✓, you …\)/);
   assert.match(text, /⛔ Blocked \(1\)\n  • DNS · 1a1a1a1a\n     ↳ needs Cloudflare scope/);
-  assert.match(text, /reply here: approve e5f6a7b8/);
-  assert.doesNotMatch(text, /0f0f0f0f/);
-  assert.match(renderOverview({ demo: items }), /• demo: 🔄 1 in progress, ⛔ 1 blocked, ✅ 1 done/);
+  // done, dropped and archived are final: not in the topic boards, no approve line (owner 2026-12-01: "making spam")
+  assert.doesNotMatch(text, /e5f6a7b8|Banner|approve|0f0f0f0f/);
+  assert.equal(renderOverview({ demo: items }).split("\n").find((l) => l.startsWith("• demo")), "• demo: 🔄 1 in progress, ⛔ 1 blocked");
 });
 
 test("board audit finds lost, waiting, incomplete and missed work", () => {

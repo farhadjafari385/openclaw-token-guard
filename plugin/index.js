@@ -25,10 +25,11 @@ import { parseCiLink, ciRequest, ciState, failedParts, DEFAULT_CI, curlJson } fr
 import { allowAgentWake, wakeMessage, DEFAULT_WAKE, WAKE_REASONS } from "./wake.js";
 import fs from "node:fs";
 import { ownerQuestion, allowHold, decideWakeText } from "./ownerask.js";
-import { mergePaceConfig, paceHold, paceText } from "./pace.js";
+import { mergePaceConfig, paceHold, paceText, dayBudgetHold, HOLD_PASS_RE } from "./pace.js";
+import { createPostWindow, postTarget } from "./posts.js";
 import { startLoopWatch, loopHold, loopText } from "./loopwatch.js";
 import { execFile } from "node:child_process";
-import { dueForFreshStart, requestFreshStart, wakeOnlySession } from "./fresh.js";
+import { dueForFreshStart, requestFreshStart, wakeOnlySession, hasRunningTasks } from "./fresh.js";
 import { mergeRefusalConfig, isLoginRefusal, recordRefusal, dueRefusals, closeRefusals, refusalsWithinHour, retryWakeText } from "./refusal.js";
 
 // No top-level await: OpenClaw loads plugin entries through require(), which
@@ -103,6 +104,9 @@ export default definePluginEntry({
     const freshenTick = () => {
       const sessionKey = jobsCfg.idleWakeSession;
       if (freshState.busy || !sessionKey || !wakeOnlySession(sessionKey)) return false;
+      // OpenClaw's reset kills every task the session started (2026-11-28: 52 of 52 killed tasks ended within 90 s of a
+      // reset). Never while one of its tasks runs, whatever the config says.
+      if (hasRunningTasks((store.data && store.data.jobs) || {}, sessionKey)) return false;
       const now = Date.now();
       // quiet = no tool call by the orchestrator in that session and no wake sent to it for a while
       const lastActivity = Math.max(Number((store.data.orcActivity || {})[sessionKey]) || 0, freshState.wakeAt);
@@ -128,10 +132,25 @@ export default definePluginEntry({
     };
     const paceCfg = mergePaceConfig(cfg.pace);
     // The weekly-pace hold in force now, or null.
-    const paced = () => {
+    const weeklyPaced = () => {
       const h = paceCfg.enabled ? store.data.paceHold : null;
       return h && h.until > Date.now() ? h : null;
     };
+    // The daily budget hold (owner 2026-11-28: at most 14 points of the weekly limit a day without his permission),
+    // written by openclaw-team's pace guard every 5 minutes while it holds; read at most every 5 s.
+    const dayHoldFile = String(jobsCfg.stateFile).replace(/^~/, process.env.HOME || "").replace(/[^/]+$/, "budget-hold.json");
+    let dayHoldCache = { at: 0, raw: null };
+    const dayHeld = () => {
+      const now = Date.now();
+      if (now - dayHoldCache.at > 5000) {
+        let raw = null;
+        try { raw = JSON.parse(fs.readFileSync(dayHoldFile, "utf8")); } catch { raw = null; }
+        dayHoldCache = { at: now, raw };
+      }
+      return dayBudgetHold(dayHoldCache.raw, now);
+    };
+    // Any hold in force now: the day's budget first, then the weekly pace.
+    const paced = () => dayHeld() || weeklyPaced();
     // Another copy of the plugin may have written newer state (message ids, owner messages): read it first.
     let freshAt = 0;
     const fresh = () => {
@@ -365,6 +384,8 @@ export default definePluginEntry({
     };
     // After the orchestrator approves checked work, ask the owner once (archiving needs both approvals).
     const askOwnerToApprove = (ids) => {
+      // Off (owner 2026-12-01: done and dropped items "ARE MAKING SPAM ... ACTUALLY DONE AND WE SURE"): no approval asks.
+      if (!cfg.board || cfg.board.askOwnerApproval !== true) return;
       const board = loadInboxItems();
       fresh();
       store.data.askedApproval = store.data.askedApproval || {};
@@ -424,6 +445,7 @@ export default definePluginEntry({
         stuck: jobs ? (it) => (maxNoProgress > 0 && streakOf(it.id, it, jobs) >= maxNoProgress) ||
           (maxTasksPerItem > 0 && itemTaskCount(jobs, it.id) >= maxTasksPerItem) : null }));
     };
+    const postWindow = createPostWindow(); // the orchestrator's message-tool posts in the last hour (posts.js)
     const orcRunCalls = new Map(); // orchestrator run id -> tool calls so far
     const countOrcCall = (runId) => {
       if (!runId) return;
@@ -434,6 +456,19 @@ export default definePluginEntry({
       get claudeLimitedUntil() { return store.data.claudeLimitedUntil || 0; },
       get codexLimitedUntil() { return store.data.codexLimitedUntil || 0; },
       get paceHold() { return paced(); },
+      // The owner's newest message in any topic or the direct chat (ms), for the budget hold's "owner asked" exception.
+      ownerWroteAt: () => Math.max(0, ...Object.values(fresh().ownerMsgs || {}).map((m) => Number(m && m.at) || 0)),
+      // Urgent tasks ("Budget stop: urgent") since a time: how many started and how many still run.
+      urgentTasks: (sinceMs) => {
+        const js = Object.values(fresh().jobs).filter((j) => (j.spawnedAt || 0) >= sinceMs && HOLD_PASS_RE.test(String(j.brief || "")) &&
+          /^\s*Budget stop:\s*urgent/im.test(String(j.brief || "")));
+        return { started: js.length, running: js.filter((j) => j.status === "running").length };
+      },
+      noteHoldPass: (hp, label) => {
+        log("info", "token-guard: a task passed the day budget hold", { pass: hp.pass, label });
+        if (hp.pass === "urgent") post(orchestrator, "system", `🚨 Budget stop, urgent task started: ${label}. Why: ${hp.what}. (At most 1 at a time and 2 a day.)`);
+      },
+      recentPosts: (t) => ({ count: postWindow.count(t), nextFreeAt: postWindow.nextFreeAt(t) }),
       // Until when the gateway's event loop is too busy to start a task (0 = fine): a task started in it gets no exec.
       loopHold: () => { const st = startLoopWatch(cfg.loop); const until = loopHold(st, Date.now(), cfg.loop); return until ? { until, text: loopText(st, until, Date.now()) } : null; },
       // The deploy script touches this file before it stops the gateway (and removes it once it is back).
@@ -458,6 +493,8 @@ export default definePluginEntry({
       // What the orchestrator can dispatch right now (added to a refused dispatch), or a plain "nothing: end your turn".
       startable: () => startableText(),
       runningTasks: (agentId) => runningByAgent()[agentId] || 0,
+      // Tasks working now, team-wide: running and active in the last 30 minutes (a stale entry never blocks the team).
+      runningTotal: () => Object.values(fresh().jobs).filter((j) => holdsWork(j) && Date.now() - Number(j.lastActivityAt || j.spawnedAt || 0) < 30 * 60000).length,
       noProgressStreak: (id, item) => streakOf(id, item),
       itemTasks: (id) => itemTaskCount(Object.values(fresh().jobs), id),
       onBlock: (rule, info) => {
@@ -629,6 +666,12 @@ export default definePluginEntry({
           const bare = String(event.toolName || "").split("__").pop();
           if (bare === "message") params = withKnownChat(params || event.params || {}) || params;
           if (ctx && ctx.agentId === orchestrator && bare === "message") params = threadOrchestratorPost(params || event.params || {}) || params;
+          // An allowed post by the orchestrator counts against its hourly post limit (posts.js); the owner's private chat never does.
+          if (ctx && ctx.agentId === orchestrator && bare === "message" && !String(ctx.sessionKey || "").includes(":subagent:")) {
+            const p = params || event.params || {};
+            const where = postTarget({ target: p.target || p.to || p.chatId, sessionKey: ctx.sessionKey, ownerId, teamChat: (cfg.topics && cfg.topics.chatId) || "" });
+            if (String(p.action || "send").toLowerCase() === "send" && where === "team") postWindow.record(now);
+          }
           if (ctx && (ctx.agentId === orchestrator || ctx.agentId === pm) && bare === "task_inbox" && String((params || event.params || {}).action || "") === "add") {
             params = withSource(params || event.params || {}, ctx.sessionKey) || params;
           }
@@ -1072,7 +1115,7 @@ export default definePluginEntry({
         log("warn", "token-guard could not read the plan usage", { error: String(error && error.message).replace(/Bearer \S+/g, "Bearer ***").slice(0, 160) });
         return;
       }
-      const prev = paced();
+      const prev = weeklyPaced();
       const hold = paceHold(usage, now, paceCfg);
       const week = usage && usage.seven_day, five = usage && usage.five_hour;
       store.data.paceUsage = { at: now, week: week ? week.utilization : null, weekResetsAt: week ? week.resets_at : null, five: five ? five.utilization : null };
@@ -1085,7 +1128,8 @@ export default definePluginEntry({
       }
       if (!hold && prev) {
         log("info", "token-guard: back on the weekly pace", { used: store.data.paceUsage.week });
-        if (api.runtime && api.runtime.subagent && typeof api.runtime.subagent.run === "function") {
+        // Still inside the day's budget hold: no wake (it would only be refused again and cost a turn).
+        if (!dayHeld() && api.runtime && api.runtime.subagent && typeof api.runtime.subagent.run === "function") {
           await api.runtime.subagent.run({ sessionKey: jobsCfg.idleWakeSession, deliver: false,
             message: `[pace] The team is back on its weekly pace (${store.data.paceUsage.week}% of the Claude plan's weekly limit used). Dispatch the queue now, one item at a time.` })
             .catch((error) => log("warn", "token-guard could not wake the orchestrator after the pace hold", { error: String(error && error.message) }));
@@ -1126,6 +1170,8 @@ export default definePluginEntry({
         }
       }
       const actions = scanJobs(store.data, jobsCfg, Date.now(), {
+        // The daily budget hold: the tracker's wakes wait too (an unsent result wake is not counted and goes out later).
+        dayHeld: Boolean(dayHeld()),
         bootId: BOOT_ID,
         bootStartedAt: BOOT_STARTED_AT,
         orchestratorAgent: orchestrator,

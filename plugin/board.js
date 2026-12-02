@@ -167,11 +167,15 @@ function itemLine(it) {
   return `${title}${who} · ${it.id}${extra}`;
 }
 
+const FINAL = new Set(["done", "dropped", "archived"]);
+
 function renderBoard(projectName, items, now = Date.now(), maxPerColumn = 8) {
   const list = [...items].filter((it) => normStatus(it.status) !== "archived");
   const lines = [`📋 ${projectName} board · updated ${new Date(now).toISOString().slice(11, 16)} UTC`];
   for (const col of COLUMNS) {
-    if (col === "archived") continue;
+    // Done, dropped and archived are final (owner 2026-12-01: "do not show drops and archived anywhere, just in the
+    // board"): the topic board messages list open work only; the team monitor's Board tab still shows everything.
+    if (FINAL.has(col)) continue;
     const inCol = list.filter((it) => normStatus(it.status) === col);
     if (inCol.length === 0) continue;
     lines.push("", `${ICONS[col]} ${LABELS[col]} (${inCol.length})`);
@@ -179,8 +183,6 @@ function renderBoard(projectName, items, now = Date.now(), maxPerColumn = 8) {
     if (inCol.length > maxPerColumn) lines.push(`  • …and ${inCol.length - maxPerColumn} more`);
   }
   if (lines.length === 1) lines.push("", "Nothing open right now.");
-  const waiting = list.filter((it) => ["done", "dropped"].includes(normStatus(it.status)) && !it.owner_approved_ts);
-  if (waiting.length) lines.push("", `To archive, reply here: approve ${waiting.slice(0, 4).map((it) => it.id).join(" ")}${waiting.length > 4 ? " …" : ""} (or: approve all)`);
   return lines.join("\n").slice(0, 3900);
 }
 
@@ -190,7 +192,7 @@ function renderOverview(byProject, now = Date.now()) {
     const counts = {};
     for (const it of items) {
       const s = normStatus(it.status);
-      if (s !== "archived") counts[s] = (counts[s] || 0) + 1;
+      if (!FINAL.has(s)) counts[s] = (counts[s] || 0) + 1;
     }
     const parts = COLUMNS.filter((c) => counts[c]).map((c) => `${ICONS[c]} ${counts[c]} ${SHORT[c]}`);
     if (parts.length) lines.push(`• ${project}: ${parts.join(", ")}`);

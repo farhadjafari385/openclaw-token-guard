@@ -4,7 +4,11 @@
 // its own history being written to the prompt cache again: 122 rewrites of 20-120k tokens a day, almost all at a
 // new wake, plus 80k tokens re-read on every call. The board is the orchestrator's memory, so the session that
 // receives the wakes is reset (OpenClaw's sessions.reset, what /new does) when it is quiet. OpenClaw refuses the
-// reset while the session is active or changing, so a running turn is never cut and its tasks keep their requester.
+// reset only while the session's OWN turn is active. A successful reset KILLS every task the session started
+// (OpenClaw 2026.10.5 session-reset-cleanup: stopSessionResetSubagents -> killSessionSubagentRuns). The note that
+// stood here ("its tasks keep their requester") was wrong: on 2026-11-28 all 52 killed tasks ended within 90 s of
+// one of these resets. Turned off in team.toml (2026-11-28), and hasRunningTasks() below keeps it from ever
+// running while one of the session's tasks runs, even if someone turns it on again.
 // The reset runs by itself on the job tracker's tick, never in front of a wake: the command needs 15 s and more on
 // a loaded host, and a wake sent while the reset is under way is refused ("another lifecycle mutation in progress").
 //
@@ -44,6 +48,11 @@ function dueForFreshStart(state, now, lastActivityAt, rawCfg) {
   return true;
 }
 
+// Does a task this session started still run? jobs: the job tracker's { key: job } (status, requesterSessionKey).
+function hasRunningTasks(jobs, sessionKey) {
+  return Object.values(jobs || {}).some((j) => j && j.status === "running" && (!j.requesterSessionKey || j.requesterSessionKey === sessionKey));
+}
+
 // Asks OpenClaw for the fresh start. Resolves { ok, error }; never rejects.
 function requestFreshStart(exec, rawCfg, sessionKey) {
   const cfg = mergeFreshConfig(rawCfg);
@@ -58,4 +67,4 @@ function requestFreshStart(exec, rawCfg, sessionKey) {
   });
 }
 
-export { DEFAULTS as FRESH_DEFAULTS, mergeFreshConfig, wakeOnlySession, dueForFreshStart, requestFreshStart };
+export { DEFAULTS as FRESH_DEFAULTS, mergeFreshConfig, wakeOnlySession, dueForFreshStart, requestFreshStart, hasRunningTasks };

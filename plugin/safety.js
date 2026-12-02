@@ -22,6 +22,11 @@ const SAFETY_RULES = new Set([
   "boardItems", "unknownProject", "boardApproval", "userPathProof",
   // the same call or the same message again and again
   "retryBlocked", "repeatMessage",
+  // the orchestrator's posts (owner 2026-11-28: "too many spam messages in the team topic"): no acknowledgements,
+  // a cap per hour (posts.js)
+  "ackPost", "postLimit",
+  // the owner's limit on tasks at once for the whole team (2026-11-28: 3)
+  "maxRunning",
   // fuses against a runaway (owner 2026-11-22: "no loop wasting, no call wasting"): set far above normal work, they end
   // a task or an orchestrator run that will not stop, and a third try on an item whose last tries moved nothing
   // (2026-11: one woken run made 617 Opus calls in six hours; items past 10 tasks took half of all tasks)

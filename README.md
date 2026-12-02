@@ -11,6 +11,17 @@ checks on a 400k-token session cost about 4M tokens and produce nothing.
 Instructions alone do not fix this; agents break rules. This toolkit enforces
 them in code, inside the OpenClaw gateway.
 
+## Quick install
+
+```bash
+git clone <this repo's URL> openclaw-token-guard && cd openclaw-token-guard
+./install.sh
+```
+
+It shows every change first, takes a backup, installs the plugin and its rules into your OpenClaw, and checks the
+result. You need OpenClaw (`curl -fsSL https://openclaw.ai/install.sh | bash`) and Python 3. The guard works on its
+own; for the whole set (OpenClaw, the team, this guard and the village UI) use the openclaw-village installer.
+
 ## What you get
 
 | Part | What it does |

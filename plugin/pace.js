@@ -67,6 +67,37 @@ function paceHold(usage, now, rawCfg) {
   return null;
 }
 
+// The daily budget hold written by openclaw-team's pace guard (owner 2026-11-28: at most 14 points of the weekly limit
+// a day without his permission): { until (ms), used, cap, why }. Null when absent, expired or unreadable, so a pace
+// guard that stops writing it releases the hold within minutes instead of holding the team for good.
+function dayBudgetHold(raw, now) {
+  if (!raw || typeof raw !== "object") return null;
+  const until = Number(raw.until);
+  if (!Number.isFinite(until) || until <= now) return null;
+  return { until, reason: "dayBudget", used: Number(raw.used) || 0, allowed: Number(raw.cap) || 0, why: String(raw.why || "").slice(0, 200) };
+}
+
+// The day budget hold's two exceptions (owner 2026-12-01): "by my permission or on urgent things, but not drain tokens".
+const HOLD_PASS_RE = /^\s*Budget stop:\s*(owner|urgent)\b[ ,:-]*(.*)$/im;
+const OWNER_PASS_MS = 15 * 60000;
+const URGENT_PER_DAY = 2;
+const URGENT_AT_ONCE = 1;
+
+// "owner" | "urgent" | null, and why not. brief: the task text; ownerAt: the owner's last message (ms);
+// urgent: { running, started } of the urgent tasks in the last 24 hours.
+function holdPass(brief, now, ownerAt, urgent) {
+  const m = HOLD_PASS_RE.exec(String(brief || ""));
+  if (!m) return { pass: null };
+  if (m[1].toLowerCase() === "owner") {
+    return ownerAt && now - ownerAt < OWNER_PASS_MS ? { pass: "owner" } : { pass: null, why: "the owner has not written in the last 15 minutes" };
+  }
+  if (String(m[2] || "").trim().length < 10) return { pass: null, why: "an urgent task must say what is broken" };
+  const u = urgent || { running: URGENT_AT_ONCE, started: URGENT_PER_DAY };
+  if (u.running >= URGENT_AT_ONCE) return { pass: null, why: "an urgent task is already running" };
+  if (u.started >= URGENT_PER_DAY) return { pass: null, why: `${URGENT_PER_DAY} urgent tasks ran in the last 24 hours` };
+  return { pass: "urgent", what: String(m[2]).trim().slice(0, 160) };
+}
+
 function utc(ms, now) {
   const iso = new Date(ms).toISOString();
   return iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? `${iso.slice(11, 16)} UTC` : `${new Date(ms).toUTCString().slice(0, 11)} ${iso.slice(11, 16)} UTC`;
@@ -75,6 +106,12 @@ function utc(ms, now) {
 // What the orchestrator is told when it tries to dispatch during a hold.
 function paceText(hold, now) {
   const when = utc(hold.until, now);
+  if (hold.reason === "dayBudget") {
+    return `token-guard: today's share of the Claude plan's weekly limit is used up (${hold.used} of ${hold.allowed} points used since the day began${hold.why ? `: ${hold.why}` : ""}). ` +
+      "Do not dispatch and leave the items in To do: work resumes when the owner allows more or after the day resets. Do not post about it. Answer the owner as usual. " +
+      "Two exceptions only: a task the owner asked for in the last 15 minutes (add the brief line \"Budget stop: owner asked\"), or an emergency: production down, " +
+      "payments broken, a security hole or data loss (add \"Budget stop: urgent, <what is broken>\"; at most 1 at a time and 2 a day, and the owner is told).";
+  }
   if (hold.reason === "fiveHour") {
     return `token-guard: the Claude plan's 5-hour window is ${hold.used}% used, so this task would stop halfway. Do not dispatch now and leave its items in To do; the guard wakes you after ${when}. Answer the owner as usual.`;
   }
@@ -87,4 +124,4 @@ function paceText(hold, now) {
   return `token-guard: the team is ahead of its weekly allowance (${hold.used}% of the Claude plan's weekly limit used, ${Math.round(hold.elapsed)}% of the week gone), so dispatches wait until ${when}, when an even pace catches up; otherwise the team would stop for days before the reset. Do not dispatch now and leave the items in To do; the guard wakes you then. Answer the owner as usual.`;
 }
 
-export { DEFAULT_PACE, mergePaceConfig, paceHold, paceText, WEEK_MS };
+export { DEFAULT_PACE, mergePaceConfig, paceHold, paceText, dayBudgetHold, holdPass, HOLD_PASS_RE, WEEK_MS };
