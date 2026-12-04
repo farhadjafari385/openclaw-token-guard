@@ -18,7 +18,9 @@ tests/run-all.sh        # plugin tests (Node 20+) and script tests (Python 3); n
 ## Where things are
 
 - `plugin/guard.js`: the waiting, polling, repeat and runaway rules.
-- `plugin/safety.js`: which rules each mode enforces.
+- `plugin/safety.js`: which rules each mode enforces, and the mode used when none is set.
 - `plugin/secrets.js`: the secret rules.
 - `plugin/policy.js`: the team rules (who dispatches, the board, git safety).
+- `bin/`: the helper scripts. The package ships copies in `plugin/bin/` (`plugin/helpers.js` puts them in place when
+  the plugin loads). After changing one, run `cp -p bin/<name> plugin/bin/<name>`; a test fails while they differ.
 - `install/`: dry run, apply, verify, rollback.

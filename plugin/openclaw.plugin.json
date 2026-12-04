@@ -48,7 +48,7 @@
       "mode": {
         "type": "string",
         "enum": ["enforce", "safety", "solo", "warn"],
-        "description": "enforce: every rule (a team with a coordinator and a board). safety: only the rules that protect the owner (secrets, the gateway, access, git history, real limits, who does what); the process rules are off. solo: one person or a few agents with no coordinator: only the token-saving rules (sleeps, polling, repeats, runaway runs) and the secret rules. warn: log only."
+        "description": "enforce: every rule (a team with a coordinator and a board). safety: only the rules that protect the owner (secrets, the gateway, access, git history, real limits, who does what); the process rules are off. solo: one person or a few agents with no coordinator: only the token-saving rules (sleeps, polling, repeats, runaway runs) and the secret rules. warn: log only. Not set: solo when the gateway has no agent with the orchestrator's id (default coordinator), otherwise enforce."
       },
       "blockVmOnHost": {
         "type": "boolean",

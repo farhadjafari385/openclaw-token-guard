@@ -13,6 +13,22 @@ them in code, inside the OpenClaw gateway.
 
 ## Quick install
 
+For one person, one command:
+
+```bash
+openclaw plugins install openclaw-token-guard
+```
+
+That install is complete for one person. The package brings the helper scripts the guard's messages point to
+(`oc-wait`, `oc-wait-pipeline`, `oc-inbox`, `oc-secret-save`, `oc-gateway-restart`). When the plugin loads it puts any
+that is missing into `~/.openclaw/bin/` and never replaces a file that is already there. With no agent called
+`coordinator` and no mode set, the guard runs in `solo` mode. You need OpenClaw
+(`curl -fsSL https://openclaw.ai/install.sh | bash`) and Python 3 for the helpers.
+
+The repository installer adds three things on top. It writes short AGENTS.md rules that tell each agent how to wait.
+It sets the model and compaction settings described under "What you get". And it sets up the team modes: the
+coordinator's id and its task inbox tool.
+
 ```bash
 git clone https://github.com/farhadjafari385/openclaw-token-guard.git && cd openclaw-token-guard
 ./install.sh --dry-run   # shows every change, writes nothing
@@ -20,20 +36,19 @@ git clone https://github.com/farhadjafari385/openclaw-token-guard.git && cd open
 ```
 
 It shows every change first, takes a backup, installs the plugin and its rules into your OpenClaw, and checks the
-result. You need OpenClaw (`curl -fsSL https://openclaw.ai/install.sh | bash`) and Python 3. The guard works on its
-own; for the whole set (OpenClaw, the team, this guard and the village UI) use the installer in
-[openclaw-village](https://github.com/farhadjafari385/openclaw-village).
+result. The guard works on its own; for the whole set (OpenClaw, the team, this guard and the village UI) use the
+installer in [openclaw-village](https://github.com/farhadjafari385/openclaw-village).
 
 ## Modes: pick the one that fits you
 
-The guard has four modes (`plugins.entries.token-guard.config.mode`). The installer picks `solo` when your OpenClaw
-has no agent called `coordinator`, and leaves your setting alone otherwise.
+The guard has four modes (`plugins.entries.token-guard.config.mode`). With no mode set, the guard runs as `solo`
+when your OpenClaw has no agent called `coordinator` and as `enforce` when it has one. A mode you set always wins.
 
 | Mode | For | What it stops |
 |---|---|---|
 | `solo` | One person, or a few agents with no coordinator | Long sleeps, sleep loops, polling, the same command again and again, runaway runs, and secrets leaving the secrets folder. Nothing about who may do what. |
 | `safety` | A team that wants few rules | The secret rules, the gateway and access, git history, real usage limits, and who does what (the coordinator dispatches, workers work). The process rules are off. |
-| `enforce` | A team run from a coordinator and a task board | Every rule on this page. This is the code's default when no mode is set. |
+| `enforce` | A team run from a coordinator and a task board | Every rule on this page. This is the default when no mode is set and an agent called `coordinator` exists. |
 | `warn` | Trying it out | Nothing: every rule only logs what it would have stopped. |
 
 `enforce` and `safety` expect a team: an agent that dispatches (id `coordinator`, or `--coordinator=<id>` at install)

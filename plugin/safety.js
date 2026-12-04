@@ -66,4 +66,35 @@ function ruleOn(mode, rule) {
   return !quietMode(mode) || QUIET[mode].has(rule);
 }
 
-export { SAFETY_RULES, SOLO_RULES, enforces, ruleOn, quietMode };
+// Is there an agent with this id in the gateway's config? Like the installer's test (install/_plan.py, has_agent):
+// agents.entries keyed by id, or the older agents.list. When in doubt it says yes (the id in other letter case, an
+// entry of an odd shape), so a team is never taken for one person. true or false, or null when the config cannot be
+// read (not an object, or an agents section of a shape this does not know).
+function hasAgent(gatewayConfig, agentId) {
+  const plain = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+  if (!plain(gatewayConfig)) return null;
+  const agents = gatewayConfig.agents;
+  if (agents === undefined || agents === null) return false; // a fresh config: only the built-in agent
+  if (!plain(agents)) return null;
+  const want = String(agentId || "").trim().toLowerCase();
+  const same = (id) => typeof id === "string" && id.trim().toLowerCase() === want;
+  const { entries, list } = agents;
+  if (entries !== undefined && entries !== null && !plain(entries)) return null;
+  if (list !== undefined && list !== null && !Array.isArray(list)) return null;
+  if (entries && Object.keys(entries).some(same)) return true;
+  return (list || []).some((e) => plain(e) && same(e.id));
+}
+
+// The mode the guard runs in. A mode set in the plugin's config always wins. With none set, a gateway that has no
+// agent with the orchestrator's id is one person's setup, not a team, so the guard runs as "solo": the default
+// ("enforce": every rule) assumes a coordinator, a board and a team chat, and would stop a single agent's normal work.
+// With that agent present, or when the gateway's config cannot be read, nothing changes: mode stays unset, which every
+// check treats as "enforce". Returns { mode, auto }; auto is true only when solo was chosen here.
+function resolveMode(pluginConfig, gatewayConfig) {
+  const cfg = pluginConfig || {};
+  if (cfg.mode) return { mode: cfg.mode, auto: false };
+  if (hasAgent(gatewayConfig, cfg.orchestratorAgent || "coordinator") === false) return { mode: "solo", auto: true };
+  return { mode: undefined, auto: false };
+}
+
+export { SAFETY_RULES, SOLO_RULES, enforces, ruleOn, quietMode, hasAgent, resolveMode };

@@ -18,18 +18,25 @@ For a team of agents it can also enforce who does what, keep a task board and mi
 
 ## Install
 
-The full install adds the plugin, the background waiters the block messages point to (`oc-wait`,
-`oc-wait-pipeline`), the task inbox and short AGENTS.md rules. It shows every change first and takes a backup:
+```bash
+openclaw plugins install openclaw-token-guard
+```
+
+That is a complete install for one person. The package carries the helper scripts its messages point to (`oc-wait`,
+`oc-wait-pipeline`, `oc-inbox`, `oc-secret-save`, `oc-gateway-restart`). When the plugin loads it puts any that is
+missing into `~/.openclaw/bin/` and never replaces a file that is already there. The helpers need Python 3. With no
+agent called `coordinator` in your OpenClaw and no mode set, the guard runs in `solo` mode.
+
+The repository installer adds three things on top. It writes short AGENTS.md rules that tell each agent how to wait.
+It sets model and compaction settings, so a session is compacted at 200k tokens and a compaction has time to finish.
+And it sets up the team modes: the coordinator's id and its task inbox tool. It shows every change first and takes a
+backup:
 
 ```bash
 git clone https://github.com/farhadjafari385/openclaw-token-guard.git && cd openclaw-token-guard
 ./install.sh --dry-run
 ./install.sh
 ```
-
-This package holds the plugin alone. Without the helper scripts from the repository, the refusals still work but
-the waiters they recommend (`~/.openclaw/bin/oc-wait`) and the `task_inbox` tool (which needs Python 3 and
-`~/.openclaw/bin/oc-inbox`) are missing, so use the repository install unless you only want the blocking.
 
 ## Modes
 
@@ -39,10 +46,11 @@ Set `plugins.entries.token-guard.config.mode`:
 |---|---|---|
 | `solo` | One person, or a few agents with no coordinator | The token-saving rules and the secret rules only |
 | `safety` | A team that wants few rules | Secrets, the gateway, git history, real limits, who does what |
-| `enforce` | A team with a coordinator and a task board (the default when unset) | Every rule |
+| `enforce` | A team with a coordinator and a task board | Every rule |
 | `warn` | Trying it out | Nothing; it logs what it would have stopped |
 
-On a single agent, start with `solo`:
+With no mode set, the guard looks for an agent called `coordinator` (or the id in `orchestratorAgent`). If there is
+none it runs as `solo`; if there is one it runs as `enforce`. A mode you set always wins:
 
 ```bash
 openclaw config set plugins.entries.token-guard.config.mode '"solo"' --strict-json

@@ -31,6 +31,8 @@ import { startLoopWatch, loopHold, loopText } from "./loopwatch.js";
 import { execFile } from "node:child_process";
 import { dueForFreshStart, requestFreshStart, wakeOnlySession, hasRunningTasks } from "./fresh.js";
 import { mergeRefusalConfig, isLoginRefusal, recordRefusal, dueRefusals, closeRefusals, refusalsWithinHour, retryWakeText } from "./refusal.js";
+import { resolveMode } from "./safety.js";
+import { placeHelpers } from "./helpers.js";
 
 // No top-level await: OpenClaw loads plugin entries through require(), which
 // rejects ESM graphs that use it.
@@ -55,7 +57,10 @@ export default definePluginEntry({
   name: "Token Guard",
   description: "Stops agents burning token limits: blocks polling and sleep loops, caps runaway runs and keeps secrets out of transcripts. For a team it can also enforce who does what, run a task board and mirror work into a chat.",
   register(api) {
-    const cfg = api.pluginConfig || {};
+    // No mode set and no agent with the orchestrator's id in this gateway: one person's setup, so "solo" (safety.js).
+    // A mode in the config, a gateway with that agent, or a gateway config that cannot be read leave it as it is.
+    const autoMode = resolveMode(api.pluginConfig, api.config);
+    const cfg = autoMode.auto ? Object.assign({}, api.pluginConfig, { mode: autoMode.mode }) : (api.pluginConfig || {});
     // Mode "safety" (safety.js, owner 2026-11-22): the guard protects, it does not manage. Besides the rules that are
     // off there, the guard no longer moves, holds or rewrites what the orchestrator says: a message goes where the
     // orchestrator sent it (2026-11-20..22: 50 of its messages were moved to another topic, away from the owner's question).
@@ -160,7 +165,18 @@ export default definePluginEntry({
       }
       return store.data;
     };
-    log("info", "token-guard registered", { boot: BOOT_ID, copy: crypto.randomUUID().slice(0, 8) });
+    log("info", "token-guard registered", { boot: BOOT_ID, copy: crypto.randomUUID().slice(0, 8), mode: cfg.mode || "enforce" });
+    if (autoMode.auto) {
+      log("info", `token-guard: no mode is set and this gateway has no agent called "${orchestrator}", so it runs in solo mode ` +
+        "(the token-saving and secret rules; the team rules are off). Set plugins.entries.token-guard.config.mode to choose another.");
+    }
+    // A package installed from a registry has no installer: put the helper scripts the refusals name into
+    // <OpenClaw home>/bin if they are missing (helpers.js). It never replaces a file and never stops the plugin loading.
+    try {
+      placeHelpers({ log });
+    } catch (error) {
+      log("warn", "token-guard could not put its helper scripts in place", { error: String(error && error.message) });
+    }
     const ownerId = String(cfg.ownerId || "");
     const boardCfg = Object.assign({ enabled: true, agent: "product", auditEveryMinutes: 180, view: true }, cfg.board || {});
     const pm = boardCfg.agent || "product";
