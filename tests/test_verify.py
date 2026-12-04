@@ -49,5 +49,17 @@ class CoordinatorCheck(unittest.TestCase):
         self.assertRegex(run(cfg), r"PASS  .*allows task_inbox")
 
 
+    def test_a_team_without_conversation_access_fails(self):
+        cfg = dict(BASE, agents={"list": [{"id": "coordinator", "tools": {"alsoAllow": ["task_inbox"]}}]})
+        self.assertRegex(run(cfg), r"FAIL  .*allowConversationAccess")
+
+    def test_a_team_with_conversation_access_passes(self):
+        cfg = dict(BASE, agents={"list": [{"id": "coordinator", "tools": {"alsoAllow": ["task_inbox"]}}]},
+                   plugins={"entries": {"token-guard": {"enabled": True, "hooks": {"allowConversationAccess": True}}}})
+        self.assertRegex(run(cfg), r"PASS  .*allowConversationAccess")
+
+    def test_one_person_is_not_asked_for_conversation_access(self):
+        self.assertNotIn("allowConversationAccess", run(BASE))
+
 if __name__ == "__main__":
     unittest.main()

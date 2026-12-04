@@ -52,6 +52,8 @@ def main(argv):
     if _plan.has_agent(cfg, args.coordinator):
         tools, path = _plan.agent_tools(cfg, args.coordinator)
         check("task_inbox" in (tools.get("alsoAllow") or []) + (tools.get("allow") or []), f"{path} allows task_inbox")
+        check((entry.get("hooks") or {}).get("allowConversationAccess") is True,
+              "plugins.entries.token-guard.hooks.allowConversationAccess true (task results and limit detection need it)")
     else:
         # A one-person setup has no coordinator, so there is nobody to give the task inbox to.
         print(f"INFO  no agent called '{args.coordinator}' here: the task inbox is a coordinator tool, so it is not checked")

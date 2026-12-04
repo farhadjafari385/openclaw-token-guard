@@ -67,8 +67,12 @@ def has_agent(config, agent_id):
     return any(isinstance(e, dict) and e.get("id") == agent_id for e in agents.get("list") or [])
 
 
+def guard_entry(config):
+    return ((config.get("plugins") or {}).get("entries") or {}).get("token-guard") or {}
+
+
 def guard_config(config):
-    entry = ((config.get("plugins") or {}).get("entries") or {}).get("token-guard") or {}
+    entry = guard_entry(config)
     return entry.get("config") or {}
 
 
@@ -226,6 +230,13 @@ def plan(config, args):
                 op(f"{tools_path}.allow", allow + ["task_inbox"], "coordinator needs the task_inbox tool")
         elif "task_inbox" not in also:
             op(f"{tools_path}.alsoAllow", also + ["task_inbox"], "coordinator needs the task_inbox tool")
+        # OpenClaw keeps the end of a run (agent_end) and the model's reply (llm_output) from an installed plugin
+        # until the owner allows it. The task board records a worker's final answer from them, and the guard
+        # notices a usage limit and its end from them. Without it both hooks are dropped with only a warning.
+        if (guard_entry(config).get("hooks") or {}).get("allowConversationAccess") is not True:
+            op("plugins.entries.token-guard.hooks.allowConversationAccess", True,
+               "lets the guard see the end of a run and the model's reply: the task board records each worker's final "
+               "answer and the guard notices a usage limit; OpenClaw drops both hooks of an installed plugin without it")
     elif not guard_config(config).get("mode"):
         # No agent with the coordinator id: this is not a team. The team rules (only the coordinator dispatches,
         # work starts from the board, merges go through review) would block a single agent's normal work.

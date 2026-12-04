@@ -19,8 +19,12 @@ For a team of agents it can also enforce who does what, keep a task board and mi
 ## Install
 
 ```bash
-openclaw plugins install openclaw-token-guard
+curl -fsSLO https://github.com/farhadjafari385/openclaw-token-guard/releases/latest/download/openclaw-token-guard.tgz
+openclaw plugins install --force --accept-capabilities ./openclaw-token-guard.tgz
 ```
+
+`--force` confirms a package that does not come from ClawHub. `--accept-capabilities` accepts what the plugin asks
+for. Without them OpenClaw stops and tells you to add them. The guard starts with the next gateway start.
 
 That is a complete install for one person. The package carries the helper scripts its messages point to (`oc-wait`,
 `oc-wait-pipeline`, `oc-inbox`, `oc-secret-save`, `oc-gateway-restart`). When the plugin loads it puts any that is
@@ -29,8 +33,9 @@ agent called `coordinator` in your OpenClaw and no mode set, the guard runs in `
 
 The repository installer adds three things on top. It writes short AGENTS.md rules that tell each agent how to wait.
 It sets model and compaction settings, so a session is compacted at 200k tokens and a compaction has time to finish.
-And it sets up the team modes: the coordinator's id and its task inbox tool. It shows every change first and takes a
-backup:
+And it sets up the team modes: the coordinator's id, its task inbox tool, and
+`plugins.entries.token-guard.hooks.allowConversationAccess`. The task board and the usage-limit detection need that
+setting, because OpenClaw drops the two hooks behind them without it. It shows every change first and takes a backup:
 
 ```bash
 git clone https://github.com/farhadjafari385/openclaw-token-guard.git && cd openclaw-token-guard

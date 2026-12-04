@@ -103,6 +103,21 @@ class TestPlan(unittest.TestCase):
         op = self.ops(cfg)["agents.entries.coordinator.tools.alsoAllow"]
         self.assertEqual(op["value"], ["lobster", "task_inbox"])
 
+    def test_team_gets_conversation_access_for_the_guard(self):
+        op = self.ops(self.config())["plugins.entries.token-guard.hooks.allowConversationAccess"]
+        self.assertIs(op["value"], True)
+        self.assertEqual(op["mode"], "set")
+
+    def test_conversation_access_already_on_is_left_alone(self):
+        cfg = self.config(plugins={"entries": {"token-guard": {"hooks": {"allowConversationAccess": True}}}})
+        self.assertNotIn("plugins.entries.token-guard.hooks.allowConversationAccess", self.ops(cfg))
+
+    def test_one_person_setup_is_not_given_conversation_access(self):
+        cfg = {"agents": {"entries": {"devops": {"workspace": self.ws["devops"]}}}}
+        ops = self.ops(cfg)
+        self.assertNotIn("plugins.entries.token-guard.hooks.allowConversationAccess", ops)
+        self.assertEqual(ops["plugins.entries.token-guard.config.mode"]["value"], "solo")
+
     def test_restrictive_allow_list_is_extended(self):
         cfg = self.config()
         cfg["agents"]["entries"]["coordinator"]["tools"] = {"allow": ["message"]}

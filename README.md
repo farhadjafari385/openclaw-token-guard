@@ -13,11 +13,15 @@ them in code, inside the OpenClaw gateway.
 
 ## Quick install
 
-For one person, one command:
+For one person, two commands:
 
 ```bash
-openclaw plugins install openclaw-token-guard
+curl -fsSLO https://github.com/farhadjafari385/openclaw-token-guard/releases/latest/download/openclaw-token-guard.tgz
+openclaw plugins install --force --accept-capabilities ./openclaw-token-guard.tgz
 ```
+
+`--force` confirms a package that does not come from ClawHub. `--accept-capabilities` accepts what the plugin asks
+for. Without them OpenClaw stops and tells you to add them. The guard starts with the next gateway start.
 
 That install is complete for one person. The package brings the helper scripts the guard's messages point to
 (`oc-wait`, `oc-wait-pipeline`, `oc-inbox`, `oc-secret-save`, `oc-gateway-restart`). When the plugin loads it puts any
@@ -27,7 +31,9 @@ that is missing into `~/.openclaw/bin/` and never replaces a file that is alread
 
 The repository installer adds three things on top. It writes short AGENTS.md rules that tell each agent how to wait.
 It sets the model and compaction settings described under "What you get". And it sets up the team modes: the
-coordinator's id and its task inbox tool.
+coordinator's id, its task inbox tool, and the setting that lets the guard see the end of a run
+(`plugins.entries.token-guard.hooks.allowConversationAccess`). The task board and the usage-limit detection need that
+setting. OpenClaw drops those two hooks without it and only prints a warning.
 
 ```bash
 git clone https://github.com/farhadjafari385/openclaw-token-guard.git && cd openclaw-token-guard
