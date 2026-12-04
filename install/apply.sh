@@ -84,6 +84,14 @@ if [ "${#OPENCLAW_CMD[@]}" -eq 0 ] && command -v openclaw >/dev/null 2>&1 && ope
     if [ -f "$dir/package.json" ] && grep -q '"name": *"openclaw"' "$dir/package.json"; then OC_PKG="$dir"; break; fi
     dir="$(dirname "$dir")"
   done
+  # A wrapper script (the official installer, pnpm, volta) is not a link into the package:
+  # read the package path out of the wrapper, then ask the package managers.
+  if [ -z "$OC_PKG" ]; then
+    for cand in "$(grep -aoE "/[^\"' ]*/node_modules/openclaw" "$cli" 2>/dev/null | head -n1)" \
+                "$(npm root -g 2>/dev/null)/openclaw" "$(pnpm root -g 2>/dev/null)/openclaw"; do
+      if [ -f "$cand/package.json" ] && grep -q '"name": *"openclaw"' "$cand/package.json"; then OC_PKG="$cand"; break; fi
+    done
+  fi
 fi
 oc() { "${OPENCLAW_CMD[@]}" "$@"; }
 

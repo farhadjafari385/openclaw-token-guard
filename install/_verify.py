@@ -49,8 +49,12 @@ def main(argv):
     print(("PASS  every model has a fallback" if not strict else
            f"INFO  no fallback model: at a usage limit these wait for the reset: {', '.join(strict)} "
            "(fine on one provider; apply.sh --fallback-model=... adds a second one)"))
-    tools, path = _plan.agent_tools(cfg, args.coordinator)
-    check("task_inbox" in (tools.get("alsoAllow") or []) + (tools.get("allow") or []), f"{path} allows task_inbox")
+    if _plan.has_agent(cfg, args.coordinator):
+        tools, path = _plan.agent_tools(cfg, args.coordinator)
+        check("task_inbox" in (tools.get("alsoAllow") or []) + (tools.get("allow") or []), f"{path} allows task_inbox")
+    else:
+        # A one-person setup has no coordinator, so there is nobody to give the task inbox to.
+        print(f"INFO  no agent called '{args.coordinator}' here: the task inbox is a coordinator tool, so it is not checked")
 
     defaults = (cfg.get("agents") or {}).get("defaults") or {}
     file_limit = defaults.get("bootstrapMaxChars") or _plan.DEFAULT_FILE_MAX
