@@ -119,9 +119,9 @@ while IFS=$'\t' read -r agent_id workspace; do
   [ "$DRY_RUN" = 1 ] || printf '%s\t%s\n' "$agent_id" "$workspace/AGENTS.md" >> "$BACKUP_DIR/agents/index.tsv"
 done <<< "$WORKSPACES"
 
-step "Waiters and inbox (oc-wait, oc-wait-pipeline, oc-inbox)"
+step "Waiters, inbox and helpers (oc-wait, oc-wait-pipeline, oc-inbox, oc-secret-save, oc-gateway-restart)"
 run mkdir -p "$OC_HOME/bin"
-for name in oc-wait oc-wait-pipeline oc-inbox oc-gateway-restart; do
+for name in oc-wait oc-wait-pipeline oc-inbox oc-secret-save oc-gateway-restart; do
   run install -m 0755 "$REPO_ROOT/bin/$name" "$OC_HOME/bin/$name"
 done
 
@@ -165,8 +165,8 @@ if [ "$SKIP_PLUGIN" = 0 ]; then
   step "Plugin (token-guard)"
   run rm -rf "$PLUGIN_DIR"
   run mkdir -p "$PLUGIN_DIR/node_modules"
-  run cp -p "$REPO_ROOT/plugin/index.js" "$REPO_ROOT/plugin/guard.js" "$REPO_ROOT/plugin/inbox.js" \
-    "$REPO_ROOT/plugin/package.json" "$REPO_ROOT/plugin/openclaw.plugin.json" "$PLUGIN_DIR/"
+  # Every module: index.js imports its siblings, so a partial copy cannot load.
+  run cp -p "$REPO_ROOT"/plugin/*.js "$REPO_ROOT/plugin/package.json" "$REPO_ROOT/plugin/openclaw.plugin.json" "$PLUGIN_DIR/"
   # A linked local plugin resolves imports from its own folder: point
   # node_modules at the host's OpenClaw package and its TypeBox copy.
   if [ -n "$OC_PKG" ]; then

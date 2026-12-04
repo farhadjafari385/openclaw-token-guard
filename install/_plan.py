@@ -50,7 +50,26 @@ def workspaces(config):
         if isinstance(entry, dict) and entry.get("id") and entry.get("workspace"):
             if all(entry["id"] != a for a, _ in found):
                 found.append((entry["id"], os.path.expanduser(entry["workspace"])))
+    if not found:
+        # A fresh OpenClaw has one agent ("main") and only the default workspace.
+        default = (agents.get("defaults") or {}).get("workspace") or "~/.openclaw/workspace"
+        default = os.path.expanduser(default)
+        if os.path.isdir(default):
+            found.append(("main", default))
     return found
+
+
+def has_agent(config, agent_id):
+    agents = config.get("agents") or {}
+    entries = agents.get("entries")
+    if isinstance(entries, dict) and isinstance(entries.get(agent_id), dict):
+        return True
+    return any(isinstance(e, dict) and e.get("id") == agent_id for e in agents.get("list") or [])
+
+
+def guard_config(config):
+    entry = ((config.get("plugins") or {}).get("entries") or {}).get("token-guard") or {}
+    return entry.get("config") or {}
 
 
 def chars(path):
@@ -197,14 +216,22 @@ def plan(config, args):
         op("agents.defaults.bootstrapTotalMaxChars", round_up(max_total + 4000),
            f"largest per-agent bootstrap total is {max_total} chars (limit {total_limit})")
 
-    tools, tools_path = agent_tools(config, args.coordinator)
-    also = list(tools.get("alsoAllow") or [])
-    allow = tools.get("allow")
-    if isinstance(allow, list) and allow:
-        if "task_inbox" not in allow:
-            op(f"{tools_path}.allow", allow + ["task_inbox"], "coordinator needs the task_inbox tool")
-    elif "task_inbox" not in also:
-        op(f"{tools_path}.alsoAllow", also + ["task_inbox"], "coordinator needs the task_inbox tool")
+    team = has_agent(config, args.coordinator)
+    if team:
+        tools, tools_path = agent_tools(config, args.coordinator)
+        also = list(tools.get("alsoAllow") or [])
+        allow = tools.get("allow")
+        if isinstance(allow, list) and allow:
+            if "task_inbox" not in allow:
+                op(f"{tools_path}.allow", allow + ["task_inbox"], "coordinator needs the task_inbox tool")
+        elif "task_inbox" not in also:
+            op(f"{tools_path}.alsoAllow", also + ["task_inbox"], "coordinator needs the task_inbox tool")
+    elif not guard_config(config).get("mode"):
+        # No agent with the coordinator id: this is not a team. The team rules (only the coordinator dispatches,
+        # work starts from the board, merges go through review) would block a single agent's normal work.
+        op("plugins.entries.token-guard.config.mode", "solo",
+           f"no agent called '{args.coordinator}' here: keep the token-saving and secret rules, leave the team rules off "
+           "(for a team, pass --coordinator=<your coordinator's id> and set the mode to safety or enforce)")
 
     if args.daily_reset_hour is not None:
         session = config.get("session") or {}
@@ -228,8 +255,13 @@ def plan(config, args):
             op(path, value, f"when {value['primary']} hits a limit, fall back to {', '.join(value['fallbacks'])}",
                mode="set" if "[" in path else "patch")
 
-    if args.coordinator != "coordinator":
-        op("plugins.entries.token-guard.config.briefCheckAgents", [args.coordinator], "brief check applies to this coordinator id")
+    if team and args.coordinator != "coordinator":
+        current = guard_config(config)
+        if current.get("orchestratorAgent") != args.coordinator:
+            op("plugins.entries.token-guard.config.orchestratorAgent", args.coordinator,
+               "this agent is the coordinator: it dispatches and the others work")
+        if current.get("briefCheckAgents") != [args.coordinator]:
+            op("plugins.entries.token-guard.config.briefCheckAgents", [args.coordinator], "brief check applies to this coordinator id")
     return ops
 
 

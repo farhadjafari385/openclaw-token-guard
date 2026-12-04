@@ -14,13 +14,35 @@ them in code, inside the OpenClaw gateway.
 ## Quick install
 
 ```bash
-git clone <this repo's URL> openclaw-token-guard && cd openclaw-token-guard
+git clone https://github.com/farhadjafari385/openclaw-token-guard.git && cd openclaw-token-guard
+./install.sh --dry-run   # shows every change, writes nothing
 ./install.sh
 ```
 
 It shows every change first, takes a backup, installs the plugin and its rules into your OpenClaw, and checks the
 result. You need OpenClaw (`curl -fsSL https://openclaw.ai/install.sh | bash`) and Python 3. The guard works on its
-own; for the whole set (OpenClaw, the team, this guard and the village UI) use the openclaw-village installer.
+own; for the whole set (OpenClaw, the team, this guard and the village UI) use the installer in
+[openclaw-village](https://github.com/farhadjafari385/openclaw-village).
+
+## Modes: pick the one that fits you
+
+The guard has four modes (`plugins.entries.token-guard.config.mode`). The installer picks `solo` when your OpenClaw
+has no agent called `coordinator`, and leaves your setting alone otherwise.
+
+| Mode | For | What it stops |
+|---|---|---|
+| `solo` | One person, or a few agents with no coordinator | Long sleeps, sleep loops, polling, the same command again and again, runaway runs, and secrets leaving the secrets folder. Nothing about who may do what. |
+| `safety` | A team that wants few rules | The secret rules, the gateway and access, git history, real usage limits, and who does what (the coordinator dispatches, workers work). The process rules are off. |
+| `enforce` | A team run from a coordinator and a task board | Every rule on this page. This is the code's default when no mode is set. |
+| `warn` | Trying it out | Nothing: every rule only logs what it would have stopped. |
+
+`enforce` and `safety` expect a team: an agent that dispatches (id `coordinator`, or `--coordinator=<id>` at install)
+and specialists that do the work. On a single agent they would refuse ordinary work such as `git push origin main`
+or starting a sub-session, which is why a host without a coordinator gets `solo`. Change it any time:
+
+```bash
+openclaw config set plugins.entries.token-guard.config.mode '"solo"' --strict-json
+```
 
 ## What you get
 
@@ -54,7 +76,7 @@ skip it, and none of it calls a model unless something needs a decision:
 
 | Part | What it does |
 |---|---|
-| `policy.js` | Rules on every tool call: protected files and config, no back channels, only the orchestrator dispatches and it does no specialist work, no model pins, git safety (no `--no-verify`, no pushes to main), one request = one board item, briefs completed from their board items, usage limits respected (a task waits for the reset; Codex only if you turn it on), no dispatch during a gateway restart, budgets: a task may make `jobs.budgetCalls` tool calls (100) and one orchestrator run `orchestratorMaxCallsPerRun` (60). |
+| `policy.js` | Rules on every tool call: protected files and config, no back channels, only the orchestrator dispatches and it does no specialist work, no model pins, git safety (no `git push --no-verify`, no pushes to main), one request = one board item, briefs completed from their board items, usage limits respected (a task waits for the reset; Codex only if you turn it on), no dispatch during a gateway restart, budgets: a task may make `jobs.budgetCalls` tool calls (100) and one orchestrator run `orchestratorMaxCallsPerRun` (60). |
 | `board.js`, `bin/oc-inbox` | The task board: Backlog, To do, In progress, Review, QA, Done, Archived (plus Blocked and Dropped). A task's end moves its items by the worker's RESULT line; archiving needs the orchestrator's and the owner's approval. |
 | `board.js` (queue), `ci.js` | **One item at a time.** To do is a queue in the PM's order (`rank`, then `board.projectOrder`, priority, age). A dispatch is the next gate of the item in hand or the head of the queue (`board.wip` items in hand, default 1). `board.maxTasksByAgent` (e.g. `{ growth: 3, reviewer: 1 }`) caps the tasks one agent runs at once: a dispatch to an agent at its cap is refused, and the queue passes over that agent's items so another agent's item can start. Workers never wait for CI: they report `RESULT: waiting` with the pipeline, MR or PR link, and the guard follows it through the GitLab or GitHub API (`jobs.ci`), moves the item on green and wakes the orchestrator. The queue is written to `token-guard-state/queue.json` for the team's UI. |
 | `jobs.js`, `triage.js` | Follows every task to its end: unanswered results, silent tasks, restarts and lost end events. Every 10 minutes, when something needs a decision, a cheap model call (no tools) decides whether to wake the orchestrator and at what effort; a board state it already woke the orchestrator for does not wake it again for `triage.sameStateRewakeMinutes` (180). |
@@ -111,8 +133,21 @@ openclaw models auth login --provider openai --method device-code --profile-id o
 ```
 
 Avoid `plugins.entries.codex.config.appServer.homeScope: "user"` on a gateway
-with many agents: on our 11-agent server it made agent runtime preparation time
+with many agents: on an 11-agent server it made agent runtime preparation time
 out, so no session could start.
+
+## Measure it on your own usage
+
+`tools/token-audit.py` counts tokens from the transcripts Claude Code already keeps, so a before/after comparison
+costs nothing:
+
+```bash
+tools/token-audit.py --since 2026-11-04 --until 2026-11-18 --json > before.json   # before you installed the guard
+tools/token-audit.py --since 2026-11-18 --until 2026-12-02 --json > after.json    # after
+benchmarks/compare.py before.json after.json
+```
+
+[benchmarks/README.md](benchmarks/README.md) explains how to read the result and what makes a comparison fair.
 
 ## Requirements
 
@@ -143,7 +178,8 @@ Useful options for `apply.sh`: `--coordinator=ID` (your orchestrator agent id),
 `--fallback-model=P/M`, `--install-skills`, `--skip-plugin`, `--skip-config`. The script never restarts the gateway; if the
 plugin does not load, restart it once yourself.
 
-Undo everything:
+Undo the config and AGENTS.md changes (the helper scripts in `~/.openclaw/bin` and the plugin folder stay; delete
+them by hand if you want them gone):
 
 ```bash
 install/rollback.sh <backup-dir printed by apply.sh>

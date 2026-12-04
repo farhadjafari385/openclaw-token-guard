@@ -2,8 +2,19 @@
   "name": "openclaw-token-guard",
   "version": "1.0.0",
   "type": "module",
-  "description": "OpenClaw plugin that blocks token-burning polling, sleep loops and runaway agent runs, plus a task inbox for batching work.",
+  "description": "Stops agents burning token limits: blocks polling and sleep loops, caps runaway runs and keeps secrets out of transcripts. For a team it can also enforce who does what, run a task board and mirror work into a chat.",
   "license": "MIT",
+  "author": "Farhad Jafari",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/farhadjafari385/openclaw-token-guard.git",
+    "directory": "plugin"
+  },
+  "homepage": "https://github.com/farhadjafari385/openclaw-token-guard#readme",
+  "bugs": "https://github.com/farhadjafari385/openclaw-token-guard/issues",
+  "keywords": ["openclaw", "openclaw-plugin", "claude", "claude-code", "codex", "tokens", "rate-limit", "ai-agents", "guard"],
+  "engines": { "node": ">=20" },
+  "files": ["*.js", "openclaw.plugin.json", "README.md", "LICENSE"],
   "dependencies": {
     "typebox": "1.3.34"
   },

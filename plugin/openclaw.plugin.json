@@ -1,7 +1,7 @@
 {
   "id": "token-guard",
   "name": "Token Guard",
-  "description": "Enforces the team's rules on every tool call (protected rules/config, no back channels, orchestrator-only, spawn policy, budgets), follows every task to the end (anti-stall), mirrors team work into Telegram, and adds a task inbox.",
+  "description": "Stops agents burning token limits: blocks polling and sleep loops, caps runaway runs and keeps secrets out of transcripts. For a team it can also enforce who does what, run a task board and mirror work into a chat.",
   "categories": [
     "developer-tools"
   ],
@@ -47,12 +47,16 @@
       },
       "mode": {
         "type": "string",
-        "enum": [
-          "enforce",
-          "safety",
-          "warn"
-        ],
-        "description": "enforce: every rule. safety: only the rules that protect the owner (secrets, the gateway, access, git history, real limits, who does what); the process rules are off. warn: log only."
+        "enum": ["enforce", "safety", "solo", "warn"],
+        "description": "enforce: every rule (a team with a coordinator and a board). safety: only the rules that protect the owner (secrets, the gateway, access, git history, real limits, who does what); the process rules are off. solo: one person or a few agents with no coordinator: only the token-saving rules (sleeps, polling, repeats, runaway runs) and the secret rules. warn: log only."
+      },
+      "blockVmOnHost": {
+        "type": "boolean",
+        "description": "Refuse emulators and virtual machines started on the gateway's host (default true)."
+      },
+      "capGradleBuilds": {
+        "type": "boolean",
+        "description": "Cap the memory of every Gradle build: no daemon, two workers, capped heaps (default true)."
       },
       "knownChats": {
         "type": "array",

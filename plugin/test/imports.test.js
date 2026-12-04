@@ -38,3 +38,25 @@ test("every tool the plugin registers is declared in the manifest (OpenClaw refu
     assert.ok(manifest.toolMetadata && manifest.toolMetadata[name], `${name} missing from toolMetadata`);
   }
 });
+
+// The installer must copy every module: a partial copy cannot load (index.js imports its siblings).
+test("install/apply.sh copies every plugin module and installs every helper the refusals point to", async () => {
+  const fsp = await import("node:fs/promises");
+  const pathMod = await import("node:path");
+  const urlMod = await import("node:url");
+  const here = pathMod.dirname(urlMod.fileURLToPath(import.meta.url));
+  const root = pathMod.join(here, "..", "..");
+  const apply = await fsp.readFile(pathMod.join(root, "install", "apply.sh"), "utf8");
+  const verify = await fsp.readFile(pathMod.join(root, "install", "verify.sh"), "utf8");
+  assert.match(apply, /cp -p "\$REPO_ROOT"\/plugin\/\*\.js /, "apply.sh must copy plugin/*.js");
+  for (const helper of ["oc-wait", "oc-wait-pipeline", "oc-inbox", "oc-secret-save", "oc-gateway-restart"]) {
+    assert.ok(new RegExp(`for name in[^\\n]*\\b${helper}\\b`).test(apply), `apply.sh installs ${helper}`);
+    assert.ok(new RegExp(`for name in[^\\n]*\\b${helper}\\b`).test(verify), `verify.sh checks ${helper}`);
+    await fsp.access(pathMod.join(root, "bin", helper));
+  }
+  const files = (await fsp.readdir(pathMod.join(root, "plugin"))).filter((f) => f.endsWith(".js"));
+  for (const f of files) {
+    const src = await fsp.readFile(pathMod.join(root, "plugin", f), "utf8");
+    for (const m of src.matchAll(/from "\.\/([A-Za-z0-9_.-]+\.js)"/g)) assert.ok(files.includes(m[1]), `${f} imports ${m[1]}`);
+  }
+});

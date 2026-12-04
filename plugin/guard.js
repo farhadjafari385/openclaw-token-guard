@@ -1,5 +1,5 @@
 import os from "node:os";
-import { enforces, ruleOn } from "./safety.js";
+import { enforces, ruleOn, quietMode } from "./safety.js";
 
 // Pure, unit-testable decision logic for token-guard. No OpenClaw imports here.
 //
@@ -8,7 +8,7 @@ import { enforces, ruleOn } from "./safety.js";
 
 const DEFAULT_CONFIG = {
   enabled: true,
-  mode: "enforce", // "enforce" | "warn" (warn logs only, never blocks or rewrites)
+  mode: "enforce", // "enforce" | "safety" | "solo" | "warn" (see safety.js; warn logs only, never blocks or rewrites)
   maxPollsPerJob: 2,
   maxPollsPerRun: 4,
   subagentMaxPollsPerRun: 40,
@@ -511,7 +511,7 @@ function decide(event, ctx, state, rawConfig, log, now = Date.now()) {
   const on = (rule) => ruleOn(cfg.mode, rule);
   const block = (rule, reason) => {
     const stop = enforces(cfg.mode, rule);
-    if (callSig && rule !== "retryBlocked" && (stop || cfg.mode !== "safety")) run.blockedSigs.set(callSig, 0);
+    if (callSig && rule !== "retryBlocked" && (stop || !quietMode(cfg.mode))) run.blockedSigs.set(callSig, 0);
     state.blocks.set(rule, (state.blocks.get(rule) || 0) + 1);
     if (typeof log === "function") {
       log(stop ? "warn" : "info", `token-guard ${stop ? "blocked" : "would block"} ${toolName} (${rule})`, {

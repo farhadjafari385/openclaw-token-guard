@@ -33,16 +33,37 @@ const SAFETY_RULES = new Set([
   "taskBudget", "runBudget", "loopBreak",
 ]);
 
-// Does this rule stop a call in this mode? warn: never; safety: only the rules above; otherwise always.
+// Mode "solo": for one person or a few agents with no coordinator, board or team chat. It keeps what saves tokens
+// (bad waiting, polling, repeats, runaway runs) and what keeps secrets in, and switches off every rule about who
+// may do what, so nothing here assumes an agent called "coordinator" or a task board.
+const SOLO_RULES = new Set([
+  // secrets (secrets.js enforces all of its rules in every mode)
+  "secretRead", "secretInPush", "secretInFile", "secretInCommand", "secretOutbound",
+  // waiting badly: sleeps, sleep loops, polling a job or a status again and again
+  "foregroundSleep", "backgroundSleep", "sleepLoop", "maxPollsPerRun", "maxPollsPerJob", "maxStatusChecksPerRun",
+  // the same call or the same message again and again
+  "repeatCommand", "retryBlocked", "repeatMessage",
+  // runaway runs: a checkpoint every N tool calls and a hard stop
+  "checkpoint", "maxToolCallsPerRun",
+]);
+
+const QUIET = { safety: SAFETY_RULES, solo: SOLO_RULES };
+
+// A mode that switches whole rules off (safety, solo), as opposed to enforce (all on) and warn (all logged).
+function quietMode(mode) {
+  return Object.prototype.hasOwnProperty.call(QUIET, mode);
+}
+
+// Does this rule stop a call in this mode? warn: never; safety and solo: only their own rules; otherwise always.
 function enforces(mode, rule) {
   if (mode === "warn") return false;
-  if (mode === "safety") return SAFETY_RULES.has(rule);
+  if (quietMode(mode)) return QUIET[mode].has(rule);
   return true;
 }
 
-// Is this rule's check evaluated at all? Only safety mode switches checks off; warn still evaluates and logs them.
+// Is this rule's check evaluated at all? Only safety and solo switch checks off; warn still evaluates and logs them.
 function ruleOn(mode, rule) {
-  return mode !== "safety" || SAFETY_RULES.has(rule);
+  return !quietMode(mode) || QUIET[mode].has(rule);
 }
 
-export { SAFETY_RULES, enforces, ruleOn };
+export { SAFETY_RULES, SOLO_RULES, enforces, ruleOn, quietMode };

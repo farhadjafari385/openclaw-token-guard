@@ -27,7 +27,8 @@ def strip_agent_prefix(dirname):
 
 
 def is_exec_tool(name):
-    return bool(name) and name.split("__")[-1] == "exec"
+    # OpenClaw's `exec` and Claude Code's own `Bash` both run a shell command.
+    return bool(name) and name.split("__")[-1] in ("exec", "Bash")
 
 
 def is_process_tool(name):
@@ -76,9 +77,19 @@ def parse_timestamp(ts):
         return None
 
 
-def analyse(root, days, now=None):
+def parse_day(text):
+    """YYYY-MM-DD (or a full ISO time) as a UTC datetime."""
+    d = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return d if d.tzinfo else d.replace(tzinfo=datetime.timezone.utc)
+
+
+def analyse(root, days, now=None, since=None, until=None):
+    """Usage in a window. `since`/`until` (UTC datetimes, until exclusive) take the place of `days` when given,
+    so the same transcripts can be measured before and after a change."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     cutoff = now - datetime.timedelta(days=days) if days is not None else None
+    if since is not None or until is not None:
+        cutoff = since
 
     seen_message_ids = set()
     totals = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
@@ -123,6 +134,8 @@ def analyse(root, days, now=None):
 
             ts = parse_timestamp(d.get("timestamp"))
             if cutoff is not None and ts is not None and ts < cutoff:
+                continue
+            if until is not None and (ts is None or ts >= until):
                 continue
 
             if d.get("type") != "assistant":
@@ -247,17 +260,24 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="token-audit")
     parser.add_argument("--root", default=os.path.expanduser("~/.claude/projects"))
     parser.add_argument("--days", type=int, default=7)
+    parser.add_argument("--since", help="start of the window, YYYY-MM-DD in UTC (use with --until for a before/after comparison)")
+    parser.add_argument("--until", help="end of the window (exclusive), YYYY-MM-DD in UTC")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--alert-weighted", type=float)
     args = parser.parse_args(argv)
 
-    result = analyse(args.root, args.days)
+    since = parse_day(args.since) if args.since else None
+    until = parse_day(args.until) if args.until else None
+    if since and until and until <= since:
+        parser.error("--until must be after --since")
+    result = analyse(args.root, args.days, since=since, until=until)
 
     if args.json:
         print(json.dumps(result, indent=2, sort_keys=True))
     else:
         t = result["totals"]
-        print(f"Window: last {args.days} day(s), root={args.root}")
+        window = f"last {args.days} day(s)" if not (since or until) else f"{args.since or 'start'} to {args.until or 'now'} (UTC)"
+        print(f"Window: {window}, root={args.root}")
         print(f"Totals: input={t['input']} output={t['output']} cache_read={t['cache_read']} cache_write={t['cache_write']}")
         print(f"Weighted units: {result['weighted_total']}")
         print("\nBy agent:")

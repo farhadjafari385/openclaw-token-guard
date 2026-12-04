@@ -171,6 +171,34 @@ class TestTokenAudit(unittest.TestCase):
         self.assertEqual(result["max_context_buckets"]["100-200k"], 1)
         self.assertEqual(result["top_sessions"][0]["session"], "big-session")
 
+    def test_since_until_split_the_same_transcripts_into_before_and_after(self):
+        d = self._project_dir("agentX")
+        rec = lambda mid, day, tokens: {
+            "type": "assistant", "sessionId": "s-" + mid, "timestamp": f"2026-10-{day:02d}T10:00:00Z",
+            "message": {"id": mid, "model": "m", "usage": {"input_tokens": tokens}, "content": []},
+        }
+        write_jsonl(os.path.join(d, "s.jsonl"), [rec("a", 5, 100), rec("b", 9, 200), rec("c", 15, 30), rec("d", 20, 4)])
+        day = token_audit.parse_day
+        before = token_audit.analyse(self.root, days=None, since=day("2026-10-01"), until=day("2026-10-10"))
+        after = token_audit.analyse(self.root, days=None, since=day("2026-10-10"), until=day("2026-10-21"))
+        self.assertEqual(before["totals"]["input"], 300)
+        self.assertEqual(after["totals"]["input"], 34)
+        # until is exclusive and the two windows never count a record twice
+        edge = token_audit.analyse(self.root, days=None, since=day("2026-10-09"), until=day("2026-10-15"))
+        self.assertEqual(edge["totals"]["input"], 200)
+
+    def test_native_claude_code_bash_sleep_counts_as_polling(self):
+        d = self._project_dir("agentX")
+        ts = self.now.isoformat().replace("+00:00", "Z")
+        records = [{
+            "type": "assistant", "sessionId": "s1", "timestamp": ts,
+            "message": {"id": f"m{i}", "model": "m", "usage": {"input_tokens": 1},
+                        "content": [{"type": "tool_use", "id": f"t{i}", "name": "Bash", "input": {"command": "sleep 30"}}]},
+        } for i in range(4)]
+        write_jsonl(os.path.join(d, "s.jsonl"), records)
+        result = token_audit.analyse(self.root, days=7, now=self.now)
+        self.assertEqual(result["polling"]["polling_calls"], 4)
+
     def test_alert_weighted_exit_code(self):
         d = self._project_dir("agentV")
         # main() filters against the real clock, so this record must be recent in real time.

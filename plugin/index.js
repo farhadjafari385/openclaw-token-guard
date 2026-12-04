@@ -53,7 +53,7 @@ const GEN_KEY = Symbol.for("token-guard.activeGeneration");
 export default definePluginEntry({
   id: "token-guard",
   name: "Token Guard",
-  description: "Enforces the team's rules on every tool call, follows every task to the end, and mirrors team work into Telegram.",
+  description: "Stops agents burning token limits: blocks polling and sleep loops, caps runaway runs and keeps secrets out of transcripts. For a team it can also enforce who does what, run a task board and mirror work into a chat.",
   register(api) {
     const cfg = api.pluginConfig || {};
     // Mode "safety" (safety.js, owner 2026-11-22): the guard protects, it does not manage. Besides the rules that are
